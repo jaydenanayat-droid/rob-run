@@ -82,7 +82,7 @@ local Config = {
 
     -- Aimbot
     AimbotEnabled  = false,
-    AimbotKey      = Enum.UserInputType.MouseButton1, -- LMB to lock on (RMB is used by game ADS)
+    AimbotKey      = Enum.UserInputType.MouseButton2, -- RMB to lock on while aiming
     AimbotBone     = "RRHitHead", -- custom head hitbox, fallback to Head
     Smoothing      = 0.6,
     AimbotFOV      = 300,
@@ -1082,7 +1082,7 @@ addToggle("Skeleton", Config.EspSkeleton, function(v) Config.EspSkeleton = v end
 addSlider("Max ESP Distance", 100, 2000, Config.MaxEspDist, function(v) Config.MaxEspDist = v end)
 
 addSection("AIMBOT")
-addToggle("Aimbot (LMB)", Config.AimbotEnabled, function(v) Config.AimbotEnabled = v end)
+addToggle("Aimbot (RMB)", Config.AimbotEnabled, function(v) Config.AimbotEnabled = v end)
 addToggle("Show FOV Circle", Config.ShowFOV, function(v) Config.ShowFOV = v end)
 addToggle("Wall Check", Config.WallCheck, function(v) Config.WallCheck = v end)
 addToggle("Target In Cars", Config.TargetInCars, function(v) Config.TargetInCars = v end)
