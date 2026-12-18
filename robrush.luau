@@ -81,7 +81,7 @@ local Config = {
 
     -- Aimbot
     AimbotEnabled  = false,
-    AimbotKey      = Enum.UserInputType.MouseButton2, -- RMB
+    AimbotKey      = Enum.KeyCode.LeftAlt, -- hold Left Alt to lock on (RMB is used by game ADS)
     AimbotBone     = "RRHitHead", -- custom head hitbox, fallback to Head
     Smoothing      = 0.6,
     AimbotFOV      = 300,
@@ -509,6 +509,14 @@ local function renderStep()
                 end
             end
         end
+    else
+        -- hide all cargo ESP
+        if cargoFolder then
+            for _, cargo in ipairs(cargoFolder:GetChildren()) do
+                local esp = worldEsp[cargo]
+                if esp then hideEspSet(esp) end
+            end
+        end
     end
 
     ----------------------------------------------------------------
@@ -548,6 +556,14 @@ local function renderStep()
                 end
             end
         end
+    else
+        -- hide all car ESP
+        if carsFolder then
+            for _, car in ipairs(carsFolder:GetChildren()) do
+                local esp = worldEsp[car]
+                if esp then hideEspSet(esp) end
+            end
+        end
     end
 
     ----------------------------------------------------------------
@@ -577,6 +593,14 @@ local function renderStep()
                         if esp then hideEspSet(esp) end
                     end
                 end
+            end
+        end
+    else
+        -- hide all NPC ESP
+        if npcFolder then
+            for _, npc in ipairs(npcFolder:GetChildren()) do
+                local esp = worldEsp[npc]
+                if esp then hideEspSet(esp) end
             end
         end
     end
@@ -642,7 +666,7 @@ RunService:BindToRenderStep("RobRushESP", Enum.RenderPriority.Camera.Value + 1, 
 ----------------------------------------------------------------
 connect(UserInputService.InputBegan, function(input, gpe)
     if gpe then return end
-    if input.UserInputType == Config.AimbotKey then
+    if input.KeyCode == Config.AimbotKey then
         aiming = true
     end
     -- F1 to toggle GUI
@@ -654,7 +678,7 @@ connect(UserInputService.InputBegan, function(input, gpe)
 end)
 
 connect(UserInputService.InputEnded, function(input)
-    if input.UserInputType == Config.AimbotKey then
+    if input.KeyCode == Config.AimbotKey then
         aiming = false
         aimTarget = nil
     end
@@ -924,7 +948,7 @@ addToggle("Distance", Config.EspDistance, function(v) Config.EspDistance = v end
 addSlider("Max ESP Distance", 100, 2000, Config.MaxEspDist, function(v) Config.MaxEspDist = v end)
 
 addSection("AIMBOT")
-addToggle("Aimbot (RMB)", Config.AimbotEnabled, function(v) Config.AimbotEnabled = v end)
+addToggle("Aimbot (Left Alt)", Config.AimbotEnabled, function(v) Config.AimbotEnabled = v end)
 addToggle("Show FOV Circle", Config.ShowFOV, function(v) Config.ShowFOV = v end)
 addToggle("Wall Check", Config.WallCheck, function(v) Config.WallCheck = v end)
 addSlider("Smoothing", 0.05, 1.0, Config.Smoothing, function(v) Config.Smoothing = v end)
