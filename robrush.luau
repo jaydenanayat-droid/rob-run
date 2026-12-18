@@ -798,11 +798,11 @@ RunService:BindToRenderStep("RobRushESP", Enum.RenderPriority.Camera.Value + 1, 
 -- aimbot input
 ----------------------------------------------------------------
 connect(UserInputService.InputBegan, function(input, gpe)
-    if gpe then return end
+    -- aimbot key: ignore gpe so it works even when the weapon system eats the click
     if input.UserInputType == Config.AimbotKey then
         aiming = true
     end
-    -- F1 to toggle GUI
+    -- F1 to toggle GUI (also ignore gpe)
     if input.KeyCode == Enum.KeyCode.F1 then
         if getgenv().__ROBRUSH_GUI then
             getgenv().__ROBRUSH_GUI.Enabled = not getgenv().__ROBRUSH_GUI.Enabled
