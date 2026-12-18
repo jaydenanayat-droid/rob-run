@@ -83,8 +83,8 @@ local Config = {
     -- Aimbot
     AimbotEnabled  = false,
     AimbotKey      = Enum.UserInputType.MouseButton2, -- RMB to lock on while aiming
-    AimbotBone     = "RRHitHead", -- custom head hitbox, fallback to Head
-    Smoothing      = 0.6,
+    AimbotBone     = "Hitbox_Chest", -- bigger hitbox, more forgiving. change to "RRHitHead" for headshots
+    Smoothing      = 1.0, -- 1.0 = instant snap
     AimbotFOV      = 300,
     ShowFOV        = true,
     WallCheck      = false, -- OFF = lock through walls
@@ -392,6 +392,7 @@ fovCircle.Visible = false
 ----------------------------------------------------------------
 local aimTarget = nil
 local aiming = false
+local shooting = false -- track LMB for recoil comp
 
 ----------------------------------------------------------------
 -- render loop
@@ -774,9 +775,9 @@ local function renderStep()
                     dx = dx * alpha
                     dy = dy * alpha
 
-                    -- recoil compensation: pull mouse down while firing
+                    -- recoil compensation: only pull down when actually shooting (LMB held)
                     local recoilY = 0
-                    if Config.RecoilControl then
+                    if Config.RecoilControl and shooting then
                         recoilY = -Config.RecoilAmount -- negative = pull down to counter upward recoil
                     end
 
@@ -802,6 +803,10 @@ connect(UserInputService.InputBegan, function(input, gpe)
     if input.UserInputType == Config.AimbotKey then
         aiming = true
     end
+    -- track LMB for recoil comp
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        shooting = true
+    end
     -- F1 to toggle GUI (also ignore gpe)
     if input.KeyCode == Enum.KeyCode.F1 then
         if getgenv().__ROBRUSH_GUI then
@@ -814,6 +819,9 @@ connect(UserInputService.InputEnded, function(input)
     if input.UserInputType == Config.AimbotKey then
         aiming = false
         aimTarget = nil
+    end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        shooting = false
     end
 end)
 
