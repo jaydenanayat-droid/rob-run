@@ -77,16 +77,20 @@ local Config = {
     EspHealth      = true,
     EspTracers     = true,
     EspDistance     = true,
+    EspSkeleton    = true,
     MaxEspDist     = 800,
 
     -- Aimbot
     AimbotEnabled  = false,
-    AimbotKey      = Enum.KeyCode.LeftAlt, -- hold Left Alt to lock on (RMB is used by game ADS)
+    AimbotKey      = Enum.UserInputType.MouseButton1, -- LMB to lock on (RMB is used by game ADS)
     AimbotBone     = "RRHitHead", -- custom head hitbox, fallback to Head
     Smoothing      = 0.6,
     AimbotFOV      = 300,
     ShowFOV        = true,
     WallCheck      = false, -- OFF = lock through walls
+    TargetInCars   = true, -- lock onto players sitting in vehicles
+    RecoilControl  = true,
+    RecoilAmount   = 1.5, -- pixels/frame downward pull — UNCALIBRATED, tune in-game
 
     -- Colors
     ColorCop       = Color3.fromRGB(80, 140, 255),   -- blue
@@ -137,10 +141,14 @@ local function getRoleColor(role)
 end
 
 local function getTargetBone(character)
-    -- prefer custom hitbox, fallback to Head
+    -- prefer custom hitbox
     local bone = character:FindFirstChild(Config.AimbotBone)
     if bone then return bone end
+    -- fallback: Head, then UpperTorso (better than HRP for crouched players),
+    -- then HumanoidRootPart
     bone = character:FindFirstChild("Head")
+    if bone then return bone end
+    bone = character:FindFirstChild("UpperTorso")
     if bone then return bone end
     bone = character:FindFirstChild("HumanoidRootPart")
     return bone
@@ -155,6 +163,13 @@ local function isAlive(character)
     return true
 end
 
+local function isInVehicle(character)
+    if not character then return false end
+    local hum = character:FindFirstChildOfClass("Humanoid")
+    if hum and hum.SeatPart then return true end
+    return false
+end
+
 local function isVisible(origin, target)
     if not Config.WallCheck then return true end -- wall check OFF = always visible
     local params = RaycastParams.new()
@@ -165,6 +180,63 @@ local function isVisible(origin, target)
     if not result then return true end
     -- check if hit is part of target's character
     return false
+end
+
+----------------------------------------------------------------
+-- skeleton bone connections (R15)
+----------------------------------------------------------------
+local SKELETON_BONES = {
+    {"Head", "UpperTorso"},
+    {"UpperTorso", "LowerTorso"},
+    {"UpperTorso", "LeftUpperArm"},
+    {"LeftUpperArm", "LeftLowerArm"},
+    {"LeftLowerArm", "LeftHand"},
+    {"UpperTorso", "RightUpperArm"},
+    {"RightUpperArm", "RightLowerArm"},
+    {"RightLowerArm", "RightHand"},
+    {"LowerTorso", "LeftUpperLeg"},
+    {"LeftUpperLeg", "LeftLowerLeg"},
+    {"LeftLowerLeg", "LeftFoot"},
+    {"LowerTorso", "RightUpperLeg"},
+    {"RightUpperLeg", "RightLowerLeg"},
+    {"RightLowerLeg", "RightFoot"},
+}
+local NUM_BONES = #SKELETON_BONES
+
+----------------------------------------------------------------
+-- item value reader
+-- tries: NumberValue "Value", attribute "Value", attribute "Price",
+-- attribute "RRValue", or parse from name (e.g. "RRPlacedItem_gold_500")
+----------------------------------------------------------------
+local function getItemValue(item)
+    -- check for a Value child
+    local valObj = item:FindFirstChild("Value")
+    if valObj and valObj:IsA("NumberValue") then
+        return valObj.Value
+    end
+    -- check attributes
+    local attrs = {"Value", "Price", "RRValue", "RRPrice"}
+    for _, attr in ipairs(attrs) do
+        local v = item:GetAttribute(attr)
+        if v and type(v) == "number" then return v end
+    end
+    -- try parsing from name
+    local numStr = item.Name:match("(%d+)$")
+    if numStr then return tonumber(numStr) end
+    -- check Loot module prices if available
+    return nil
+end
+
+local function getItemLabel(item)
+    -- build a friendly name
+    local name = item.Name:gsub("RRPlacedItem", ""):gsub("_", " "):match("^%s*(.-)%s*$")
+    if name == "" then name = "LOOT" end
+    name = name:upper()
+    local val = getItemValue(item)
+    if val and val > 0 then
+        name = name .. " $" .. tostring(math.floor(val))
+    end
+    return name
 end
 
 ----------------------------------------------------------------
@@ -201,6 +273,15 @@ local function makeEspSet()
     distText.Outline = true
     distText.Visible = false
 
+    -- skeleton lines
+    local skeleton = {}
+    for i = 1, NUM_BONES do
+        local line = Drawing.new("Line")
+        line.Thickness = 1
+        line.Visible = false
+        skeleton[i] = line
+    end
+
     return {
         box = box,
         name = name,
@@ -208,6 +289,7 @@ local function makeEspSet()
         healthBarBg = healthBarBg,
         tracer = tracer,
         distText = distText,
+        skeleton = skeleton,
     }
 end
 
@@ -226,8 +308,14 @@ local function makeSimpleEsp()
 end
 
 local function hideEspSet(esp)
-    for _, d in pairs(esp) do
-        d.Visible = false
+    for k, d in pairs(esp) do
+        if k == "skeleton" then
+            for _, line in ipairs(d) do
+                line.Visible = false
+            end
+        else
+            d.Visible = false
+        end
     end
 end
 
@@ -249,8 +337,14 @@ local function cleanPlayerEsp(player)
     local esp = playerEsp[player]
     if esp then
         hideEspSet(esp)
-        for _, d in pairs(esp) do
-            pcall(function() d:Remove() end)
+        for k, d in pairs(esp) do
+            if k == "skeleton" then
+                for _, line in ipairs(d) do
+                    pcall(function() line:Remove() end)
+                end
+            else
+                pcall(function() d:Remove() end)
+            end
         end
         playerEsp[player] = nil
         drawings["player_" .. player.UserId] = nil
@@ -426,6 +520,33 @@ local function renderStep()
         else
             esp.distText.Visible = false
         end
+
+        -- skeleton
+        if Config.EspSkeleton and rootOnScreen then
+            for i, bonePair in ipairs(SKELETON_BONES) do
+                local partA = character:FindFirstChild(bonePair[1])
+                local partB = character:FindFirstChild(bonePair[2])
+                local line = esp.skeleton[i]
+                if partA and partB then
+                    local spA, onA = worldToScreen(partA.Position)
+                    local spB, onB = worldToScreen(partB.Position)
+                    if onA and onB then
+                        line.From = spA
+                        line.To = spB
+                        line.Color = color
+                        line.Visible = true
+                    else
+                        line.Visible = false
+                    end
+                else
+                    line.Visible = false
+                end
+            end
+        else
+            for i = 1, NUM_BONES do
+                esp.skeleton[i].Visible = false
+            end
+        end
     end
 
     ----------------------------------------------------------------
@@ -439,7 +560,7 @@ local function renderStep()
                     local esp = ensureWorldEsp(child)
                     local sp, onScreen = worldToScreen(child.Position)
                     if onScreen then
-                        esp.name.Text = "LOOT [" .. math.floor(dist) .. "m]"
+                        esp.name.Text = getItemLabel(child) .. " [" .. math.floor(dist) .. "m]"
                         esp.name.Position = sp
                         esp.name.Color = Config.ColorItem
                         esp.name.Visible = true
@@ -618,6 +739,9 @@ local function renderStep()
             local character = player.Character
             if not isAlive(character) then continue end
 
+            -- skip players in vehicles if setting is off
+            if not Config.TargetInCars and isInVehicle(character) then continue end
+
             local bone = getTargetBone(character)
             if not bone then continue end
 
@@ -649,8 +773,17 @@ local function renderStep()
                     local alpha = math.clamp(Config.Smoothing, 0.01, 1.0)
                     dx = dx * alpha
                     dy = dy * alpha
-                    if math.abs(dx) > 1 or math.abs(dy) > 1 then
-                        mousemoverel(math.floor(dx), math.floor(dy))
+
+                    -- recoil compensation: pull mouse down while firing
+                    local recoilY = 0
+                    if Config.RecoilControl then
+                        recoilY = -Config.RecoilAmount -- negative = pull down to counter upward recoil
+                    end
+
+                    local finalDx = math.floor(dx)
+                    local finalDy = math.floor(dy + recoilY)
+                    if math.abs(finalDx) > 0 or math.abs(finalDy) > 0 then
+                        mousemoverel(finalDx, finalDy)
                     end
                 end
             end
@@ -666,7 +799,7 @@ RunService:BindToRenderStep("RobRushESP", Enum.RenderPriority.Camera.Value + 1, 
 ----------------------------------------------------------------
 connect(UserInputService.InputBegan, function(input, gpe)
     if gpe then return end
-    if input.KeyCode == Config.AimbotKey then
+    if input.UserInputType == Config.AimbotKey then
         aiming = true
     end
     -- F1 to toggle GUI
@@ -678,7 +811,7 @@ connect(UserInputService.InputBegan, function(input, gpe)
 end)
 
 connect(UserInputService.InputEnded, function(input)
-    if input.KeyCode == Config.AimbotKey then
+    if input.UserInputType == Config.AimbotKey then
         aiming = false
         aimTarget = nil
     end
@@ -945,14 +1078,18 @@ addToggle("Names", Config.EspNames, function(v) Config.EspNames = v end)
 addToggle("Health Bars", Config.EspHealth, function(v) Config.EspHealth = v end)
 addToggle("Tracers", Config.EspTracers, function(v) Config.EspTracers = v end)
 addToggle("Distance", Config.EspDistance, function(v) Config.EspDistance = v end)
+addToggle("Skeleton", Config.EspSkeleton, function(v) Config.EspSkeleton = v end)
 addSlider("Max ESP Distance", 100, 2000, Config.MaxEspDist, function(v) Config.MaxEspDist = v end)
 
 addSection("AIMBOT")
-addToggle("Aimbot (Left Alt)", Config.AimbotEnabled, function(v) Config.AimbotEnabled = v end)
+addToggle("Aimbot (LMB)", Config.AimbotEnabled, function(v) Config.AimbotEnabled = v end)
 addToggle("Show FOV Circle", Config.ShowFOV, function(v) Config.ShowFOV = v end)
 addToggle("Wall Check", Config.WallCheck, function(v) Config.WallCheck = v end)
+addToggle("Target In Cars", Config.TargetInCars, function(v) Config.TargetInCars = v end)
+addToggle("Recoil Control", Config.RecoilControl, function(v) Config.RecoilControl = v end)
 addSlider("Smoothing", 0.05, 1.0, Config.Smoothing, function(v) Config.Smoothing = v end)
 addSlider("FOV Radius", 50, 600, Config.AimbotFOV, function(v) Config.AimbotFOV = v end)
+addSlider("Recoil Amount", 0.1, 8.0, Config.RecoilAmount, function(v) Config.RecoilAmount = v end)
 
 addSection("INFO")
 local infoLabel = Instance.new("TextLabel")
